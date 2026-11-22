@@ -40,3 +40,15 @@ with open(OUT / "snevejr_moen.csv", "w", newline="") as fh:
     w = csv.writer(fh); w.writerow(["dato", "obs", "sne_slud_obs", "slud_obs"])
     for k in sorted(days): w.writerow([k, *days[k]])
 print(len(days), "dage gemt")
+
+# døgnets laveste temperatur på samme station (bruges til at frasortere sensorfejl i snevejr.py)
+q = {"stationId": "06147", "parameterId": "min_temp", "timeResolution": "day", "limit": 300000,
+     "datetime": f"2011-07-01T00:00:00Z/{NOW + timedelta(days=1):%Y-%m-%dT00:00:00Z}"}
+url = "https://opendataapi.dmi.dk/v2/climateData/collections/stationValue/items?" + urllib.parse.urlencode(q)
+with urllib.request.urlopen(url, timeout=300) as r:
+    feats = json.load(r)["features"]
+with open(OUT / "station_06147_min_temp_day.csv", "w", newline="") as fh:
+    w = csv.writer(fh); w.writerow(["dato", "min_temp"])
+    for row in sorted((f["properties"]["from"][:10], f["properties"]["value"]) for f in feats):
+        w.writerow(row)
+print(len(feats), "dage med min-temperatur")

@@ -4,7 +4,8 @@ Snevejrsdag: mindst 2 målinger med sne/slud-kode fra station 06147 Vindebæk Ky
 og døgnets laveste temperatur højst 3 °C (frasorterer sensorfejl på milde dage).
   * Klimatologi: andel af de 15 vintre 2011/12–2025/26 med snevejr på hver kalenderdag,
     udglattet over ±7 dage.
-  * De første dage: DMI's HARMONIE-ensemble (sandsynlighed for fast nedbør og frost).
+  * De første dage: DMI's HARMONIE-ensemble (sandsynlighed for fast nedbør) og hovedkørslens snefald.
+    Frost uden nedbør tæller ikke.
 """
 import json, urllib.request
 from pathlib import Path
@@ -32,8 +33,16 @@ dates = pd.date_range(today, end)
 prob = pd.Series([p_clim[ref(x)] for x in dates], index=dates)
 src = pd.Series("klima", index=dates)
 
-# de første dage: ensemble
-eps_days = {}
+# de første dage: ensemble + HARMONIE-hovedkørslen
+eps_days, det_snow = {}, set()
+try:
+    url = ("https://opendataapi.dmi.dk/v1/forecastedr/collections/harmonie_dini_sf/position?"
+           "coords=POINT(12.29%2054.99)&parameter-name=total-snowfall-rate-water-equivalent&crs=crs84&f=CoverageJSON")
+    h = json.load(urllib.request.urlopen(url, timeout=60))
+    ht = pd.to_datetime(h["domain"]["axes"]["t"]["values"]).tz_convert("Europe/Copenhagen").tz_localize(None)
+    det_snow = {x.normalize() for x, v in zip(ht, h["ranges"]["total-snowfall-rate-water-equivalent"]["values"]) if v and v > 2e-5}
+except Exception as ex:
+    print("HARMONIE ikke tilgængelig:", ex)
 try:
     url = ("https://opendataapi.dmi.dk/v1/forecastedr/collections/harmonie_dini_eps_probabilities/position?"
            "coords=POINT(12.29%2054.99)&parameter-name=time-integral-of-total-solid-precipitation-flux-above-1mm-in-6hours-probability,"
@@ -42,12 +51,12 @@ try:
     t = pd.to_datetime(e["domain"]["axes"]["t"]["values"]).tz_convert("Europe/Copenhagen").tz_localize(None)
     r = e["ranges"]
     sol = pd.Series(r["time-integral-of-total-solid-precipitation-flux-above-1mm-in-6hours-probability"]["values"], index=t, dtype=float)
-    frost = pd.Series(r["temperature-2m-below-273k-probability"]["values"], index=t, dtype=float)
     last_full = (t.max() - pd.Timedelta(hours=18)).normalize()
     for day in pd.date_range(today, last_full):
-        s = sol[sol.index.normalize() == day].max(); f = frost[frost.index.normalize() == day].max()
-        # sne/slud kan falde uden 1 mm fast nedbør: brug en lille bund knyttet til frostrisikoen
-        eps_days[day] = float(np.nanmax([s if pd.notna(s) else 0, 0.5 * (f if pd.notna(f) else 0), 0.01]))
+        s = sol[sol.index.normalize() == day].max()
+        # snevejr kræver nedbør: frost alene tæller ikke. Ensemblets chance for fast nedbør (>1 mm/6 t),
+        # hævet til 30 % hvis HARMONIE-hovedkørslen har snefald den dag (slud/let sne under 1 mm).
+        eps_days[day] = float(max(s if pd.notna(s) else 0, 0.3 if day in det_snow else 0, 0.01))
     for day, v in eps_days.items():
         if day in prob.index:
             prob[day] = v; src[day] = "model"
