@@ -82,8 +82,9 @@ out = {
     "first_after_today_q25": str(to_date(firsts.quantile(.25))),
     "first_after_today_q75": str(to_date(firsts.quantile(.75))),
     # empirisk: andel af de 15 vintre med mindst én snevejrsdag fra i dag til datoen
-    "p_before": {lbl: round(float((firsts <= ref(pd.Timestamp(dt))).sum() / hist.s.nunique()), 2)
-                 for lbl, dt in [("30-11", f"{today.year}-11-30"), ("15-12", f"{today.year}-12-15"), ("31-12", f"{today.year}-12-31")]},
+    # milepæle 7 og 21 dage frem fra i dag
+    "p_within": [{"days": n, "date": str((today + pd.Timedelta(days=n)).date()),
+                  "p": round(float((firsts <= cut + n).sum() / hist.s.nunique()), 2)} for n in (7, 21)],
 }
 (HERE / "data/snevejr_prognose.json").write_text(json.dumps(out, ensure_ascii=False))
 print(json.dumps({k: v for k, v in out.items() if k != "days"}, ensure_ascii=False, indent=1))
